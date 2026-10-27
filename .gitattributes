@@ -1,0 +1,2 @@
+# Keep raw data files byte-for-byte as downloaded
+data/raw/** -text

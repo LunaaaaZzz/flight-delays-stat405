@@ -1,0 +1,19 @@
+# Large data: each person downloads or builds these with the scripts
+data/raw/bts/
+data/*.duckdb
+data/*.duckdb.wal
+
+# R and RStudio
+.Rhistory
+.RData
+.Rproj.user/
+
+# Quarto build output
+report/*_files/
+report/.quarto/
+slides/*_files/
+slides/.quarto/
+
+# System files
+.DS_Store
+Thumbs.db
