@@ -152,13 +152,6 @@ Column descriptions are in the comments of `R/02_build_db.R`.
 - In `asrs`, `airport` is missing when NASA hid the location ("ZZZ") or the report came from a
   regional facility rather than an airport or its tower.
 
-### Why the database is not on GitHub
-
-It is too large (GitHub refuses files over 100 MB), and it does not need to be shared: it is built
-entirely from the raw files by `R/02_build_db.R`, so the same raw files and the same script give
-everyone the same database. Never change the database by hand; change the script and rebuild.
-If someone cannot run the scripts, share the file through a shared drive as a fallback.
-
 ## Rules
 
 - Files in `data/raw/` are never edited by hand. All cleaning is done by scripts.
