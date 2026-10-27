@@ -26,8 +26,8 @@ plane's later flights. NASA pilot and controller safety reports add the human si
 |---|---|---|---|
 | 1 | Questions and roles | — | Done |
 | 2 | Download data | `R/01_download.R` | Done (lookups pending) |
-| 3 | Build DuckDB database (clean types, keep all rows, keep useful columns) | `R/02_build_db.R` | **Next** |
-| 4 | Exploration: summary tables and first charts | `R/03_eda.R` | |
+| 3 | Build DuckDB database (clean types, keep all rows, keep useful columns) | `R/02_build_db.R` | Done |
+| 4 | Exploration: summary tables and first charts | `R/03_eda.R` | **Next** |
 | 5a | Q1 who and when | `R/04_who_when.R` | |
 | 5b | Q2 weather (join flights + weather on airport and date) | `R/05_weather.R` | |
 | 5c | Q3 domino effect (LAG over tail number) | `R/06_domino.R` | |

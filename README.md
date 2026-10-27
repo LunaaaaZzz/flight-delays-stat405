@@ -100,7 +100,8 @@ flight_delays/
 2. Clone this repository and open the `flight_delays` folder in RStudio.
 3. Run `R/01_download.R`. It downloads the 12 flight files (about 350 MB) into `data/raw/bts/`.
    The weather and text files are small and are already in the repository.
-4. Run `R/02_build_db.R` _(to be added)_ to build `data/project.duckdb`.
+4. Run `R/02_build_db.R` to build `data/project.duckdb` (about 2-3 minutes, about 575 MB).
+   It creates three tables: `flights` (7,001,619 rows), `weather` (10,948) and `asrs` (3,370).
 
 ## Rules
 
