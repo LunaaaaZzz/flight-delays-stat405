@@ -97,11 +97,67 @@ flight_delays/
 ## How to set up the project
 
 1. Install R, RStudio, and the packages `DBI` and `duckdb`.
-2. Clone this repository and open the `flight_delays` folder in RStudio.
-3. Run `R/01_download.R`. It downloads the 12 flight files (about 350 MB) into `data/raw/bts/`.
-   The weather and text files are small and are already in the repository.
-4. Run `R/02_build_db.R` to build `data/project.duckdb` (about 2-3 minutes, about 575 MB).
-   It creates three tables: `flights` (7,001,619 rows), `weather` (10,948) and `asrs` (3,370).
+2. Clone this repository. In RStudio: **File > New Project > Version Control > Git**, and paste
+   `https://github.com/LunaaaaZzz/flight-delays-stat405.git`.
+3. Make sure R's working folder is the project folder (the one that contains `data/` and `R/`).
+   Opening the project in RStudio does this; otherwise use `setwd("path/to/the/folder")`.
+4. Run `R/01_download.R`. It downloads the 12 flight files (about 350 MB, a few minutes) into
+   `data/raw/bts/`. The weather and text files are small and are already in the repository.
+5. Run `R/02_build_db.R`. It builds `data/project.duckdb` (about 2-3 minutes, about 575 MB).
+
+When `02_build_db.R` finishes, it prints these row counts. If yours match, your database is the
+same as everyone else's:
+
+| Table | Rows |
+|---|---|
+| `flights` | 7,001,619 |
+| `weather` | 10,948 |
+| `asrs` | 3,370 |
+
+## The database
+
+`data/project.duckdb` is a DuckDB database: one file that holds all three datasets as tables,
+which we query with SQL from R.
+
+```r
+library(DBI)
+con <- dbConnect(duckdb::duckdb(), dbdir = "data/project.duckdb", read_only = TRUE)
+dbGetQuery(con, "SELECT airline, avg(arr_delay) AS avg_delay FROM flights GROUP BY airline")
+dbDisconnect(con, shutdown = TRUE)
+```
+
+### Tables
+
+| Table | One row is | Key | Main columns |
+|---|---|---|---|
+| `flights` | one scheduled flight | `flight_date`, `airline`, `flight_number`, `origin` | `tail_number`, `origin`, `dest`, `sched_dep_time`, `dep_hour`, `dep_delay`, `arr_delay`, `cancelled`, `diverted`, and five delay causes (`carrier_delay`, `weather_delay`, `nas_delay`, `security_delay`, `late_aircraft_delay`) |
+| `weather` | one airport, one day | `airport`, `date` | `precip_in`, `snow_in`, `avg_wind_mph`, `max_gust_mph`, `temp_max_f`, `temp_min_f`, `fog`, `thunder`, `ice_pellets`, `haze_smoke` |
+| `asrs` | one safety report | `acn` | `month`, `airport`, `flight_phase`, `primary_problem`, `weather_elements`, `narrative`, `narrative_2`, `synopsis` |
+
+Column descriptions are in the comments of `R/02_build_db.R`.
+
+### How the tables link
+
+- `flights` to `weather`: `flights.origin = weather.airport` and `flights.flight_date = weather.date`
+- `flights` to `asrs`: by month (`date_trunc('month', flights.flight_date) = asrs.month`), and by
+  airport for the reports where NASA gives one (`asrs.airport`)
+
+### Things to know
+
+- **Every row is kept.** Filter in each query, e.g. `WHERE NOT cancelled`.
+- Cancelled flights have no delay values, and the five delay-cause columns are filled in only
+  when a flight arrived 15 or more minutes late.
+- Times are text in `hhmm` form (`'0659'`) so leading zeros are not lost; use `dep_hour` for the hour.
+- NOAA has no weather for Salt Lake City (SLC) on 2025-01-28 and 2025-08-31.
+- In `asrs`, `airport` is missing when NASA hid the location ("ZZZ") or the report came from a
+  regional facility rather than an airport or its tower.
+
+### Why the database is not on GitHub
+
+It is too large (GitHub refuses files over 100 MB), and it does not need to be shared: it is built
+entirely from the raw files by `R/02_build_db.R`, so the same raw files and the same script give
+everyone the same database. Never change the database by hand; change the script and rebuild.
+If someone cannot run the scripts, share the file through a shared drive as a fallback.
 
 ## Rules
 
