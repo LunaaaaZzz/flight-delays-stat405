@@ -2,7 +2,7 @@
 
 STAT 405/605 Final Project, Fall 2026
 
-**Group members:** _[add names]_
+**Group members:** Eric Zhang, Sandy Wang, Luna Zhou, Samantha Zhang
 
 ## Project
 
