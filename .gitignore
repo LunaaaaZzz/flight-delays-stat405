@@ -1,5 +1,6 @@
 # Large data: each person downloads or builds these with the scripts
-data/raw/bts/
+data/raw/storms/
+data/raw/fema/
 data/*.duckdb
 data/*.duckdb.wal
 

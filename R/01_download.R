@@ -2,96 +2,84 @@
 # 01_download.R - Download the raw data
 # =============================================================================
 #
-# Run this once, from the project folder (flight_delays/), e.g. by opening
-# flight_delays.Rproj or with setwd("path/to/flight_delays").
+# Run this once, from the project folder (the one that contains data/ and R/),
+# e.g. by opening the RStudio project or with setwd("path/to/the/folder").
 #
 # What it does:
-#   1. Flights (BTS): downloads the 12 monthly files of 2025 into data/raw/bts/
-#   2. Weather (NOAA): downloads daily weather for the 30 airports into
-#      data/raw/weather/, using data/raw/weather/airport_station.csv
-#   3. Safety reports (NASA ASRS): cannot be scripted; see the note at the end
+#   1. Storm events (NOAA): downloads one "details" file per year, 1996-2025,
+#      into data/raw/storms/
+#   2. Disaster declarations (FEMA): downloads the full list of federal disaster
+#      declarations into data/raw/fema/
 #
 # Files that already exist are skipped, so it is safe to run again.
 # Uses base R only: no packages needed.
 # =============================================================================
 
-options(timeout = 1200)   # the flight files are ~30 MB each; the default 60 s is too short
+options(timeout = 1200)   # the storm files are up to ~16 MB each
 
-year <- 2025
+years <- 1996:2025        # 1996 = first year NOAA recorded all event types and narratives
 
 if (!dir.exists("data/raw")) {
-  stop("Run this script from the project folder (flight_delays/). ",
+  stop("Run this script from the project folder (the one that contains data/ and R/). ",
        "Current folder: ", getwd())
 }
 
 
 # -----------------------------------------------------------------------------
-# 1. Flights - BTS On-Time Performance, prezipped monthly files
+# 1. Storm events - NOAA Storm Events Database, yearly details files
 # -----------------------------------------------------------------------------
+# File names look like StormEvents_details-ftp_v1.0_d2025_c20260819.csv.gz:
+# d2025 is the year of the storms, c20260819 the date NOAA last re-created the
+# file. NOAA re-creates files now and then, so we read the current names from
+# the folder listing instead of hard-coding them.
 
-bts_dir <- "data/raw/bts"
-dir.create(bts_dir, recursive = TRUE, showWarnings = FALSE)
+storm_url <- "https://www.ncei.noaa.gov/pub/data/swdi/stormevents/csvfiles/"
+storm_dir <- "data/raw/storms"
+dir.create(storm_dir, recursive = TRUE, showWarnings = FALSE)
 
-for (m in 1:12) {
-  dest <- file.path(bts_dir, sprintf("%d_%02d.zip", year, m))
-  if (file.exists(dest)) {
-    cat("Already have", dest, "\n")
+listing <- paste(readLines(storm_url, warn = FALSE), collapse = "\n")
+online  <- unique(regmatches(listing, gregexpr(
+  "StormEvents_details-ftp_v1\\.0_d[0-9]{4}_c[0-9]{8}\\.csv\\.gz", listing))[[1]])
+
+for (y in years) {
+  have <- list.files(storm_dir, pattern = paste0("_d", y, "_c"))
+  if (length(have) > 0) {
+    cat("Already have", have[1], "\n")
     next
   }
-  url <- sprintf(paste0("https://transtats.bts.gov/PREZIP/",
-                        "On_Time_Reporting_Carrier_On_Time_Performance_1987_present_%d_%d.zip"),
-                 year, m)
-  cat("Downloading", dest, "...\n")
-  ok <- tryCatch(download.file(url, dest, mode = "wb", quiet = TRUE) == 0,
+  f <- grep(paste0("_d", y, "_c"), online, value = TRUE)
+  if (length(f) != 1) {
+    warning("No file for ", y, " in the NOAA folder listing.")
+    next
+  }
+  dest <- file.path(storm_dir, f)
+  cat("Downloading", f, "...\n")
+  ok <- tryCatch(download.file(paste0(storm_url, f), dest, mode = "wb", quiet = TRUE) == 0,
                  error = function(e) FALSE)
   if (!ok) {
     unlink(dest)   # do not leave a half-downloaded file behind
-    warning("Could not download month ", m, ". Run the script again later.")
+    warning("Could not download ", y, ". Run the script again later.")
   }
 }
 
-# Check: each zip opens and holds one CSV
-for (z in list.files(bts_dir, pattern = "\\.zip$", full.names = TRUE)) {
-  files <- tryCatch(unzip(z, list = TRUE)$Name, error = function(e) character(0))
-  if (!any(grepl("\\.csv$", files))) warning(z, " looks broken. Delete it and run again.")
-}
-
 
 # -----------------------------------------------------------------------------
-# 2. Weather - NOAA GHCN-Daily, 30 airport stations
+# 2. Disaster declarations - OpenFEMA, Disaster Declarations Summaries (v2)
 # -----------------------------------------------------------------------------
+# One row per county (or tribal area) included in a federal declaration.
 
-weather_file <- "data/raw/weather/ghcnd_daily_2025.csv"
+fema_dir  <- "data/raw/fema"
+fema_file <- file.path(fema_dir, "DisasterDeclarationsSummaries.csv")
+dir.create(fema_dir, recursive = TRUE, showWarnings = FALSE)
 
-if (file.exists(weather_file)) {
-  cat("Already have", weather_file, "\n")
+if (file.exists(fema_file)) {
+  cat("Already have", fema_file, "\n")
 } else {
-  stations <- read.csv("data/raw/weather/airport_station.csv")
-  url <- paste0(
-    "https://www.ncei.noaa.gov/access/services/data/v1",
-    "?dataset=daily-summaries",
-    "&stations=", paste(stations$station_id, collapse = ","),
-    "&startDate=", year, "-01-01&endDate=", year, "-12-31",
-    "&dataTypes=PRCP,SNOW,SNWD,AWND,WSF2,WSF5,TMAX,TMIN,WT01,WT03,WT04,WT08",
-    "&format=csv&units=standard&includeStationName=true")
-  cat("Downloading", weather_file, "...\n")
-  download.file(url, weather_file, mode = "wb", quiet = TRUE)
+  cat("Downloading", fema_file, "...\n")
+  download.file("https://www.fema.gov/api/open/v2/DisasterDeclarationsSummaries.csv",
+                fema_file, mode = "wb", quiet = TRUE)
 }
 
-
-# -----------------------------------------------------------------------------
-# 3. Safety reports - NASA ASRS (manual download)
-# -----------------------------------------------------------------------------
-# The ASRS search tool has no download link, so this step is done by hand:
-#   1. https://asrs.arc.nasa.gov/search/database.html -> Start Search
-#   2. Add "Date of Incident" between January-2025 and December-2025
-#   3. Add "Federal Aviation Regs (FAR) Part" = Part 121
-#   4. Run Search -> Export Results -> Comma Separated File (CSV)
-#   5. Save as data/raw/text/asrs_2025_part121.csv
-# The file is in the repository, so this is only needed to re-create it.
-
-if (!file.exists("data/raw/text/asrs_2025_part121.csv")) {
-  warning("data/raw/text/asrs_2025_part121.csv is missing. See the steps above.")
-}
-
-cat("\nDone. Next: run R/02_build_db.R\n")
+cat("\nStorm files:", length(list.files(storm_dir, pattern = "\\.csv\\.gz$")),
+    "of", length(years), "\n")
+cat("Done. Next: run R/02_build_db.R\n")

@@ -2,19 +2,21 @@
 # 02_build_db.R - Build the DuckDB database from the raw files
 # =============================================================================
 #
-# Run from the project folder (flight_delays/), after R/01_download.R.
+# Run from the project folder, after R/01_download.R.
 # Creates data/project.duckdb with three tables:
 #
-#   flights   one row per scheduled flight, 2025 (BTS)          ~7.0M rows
-#   weather   one row per airport per day, 30 airports (NOAA)   ~11,000 rows
-#   asrs      one row per safety report, 2025, Part 121 (NASA)  3,370 rows
+#   storms    one row per storm event, 1996-2025 (NOAA)              ~1.78M rows
+#   episodes  one row per storm episode (a storm system), with its
+#             narrative (NOAA)                                       ~394,000 rows
+#   fema      one row per county in a federal disaster declaration,
+#             1953-today (FEMA)                                      ~70,000 rows
 #
 # Rules (see PROJECT_PLAN.md):
 #   - keep only useful columns, give them clear names and proper types
 #   - keep EVERY row: analyses filter for their own questions
 #   - never edit the files in data/raw/
 #
-# The database is rebuilt from scratch each time. Takes a few minutes.
+# The database is rebuilt from scratch each time. Takes about a minute.
 # Packages: DBI, duckdb
 # =============================================================================
 
@@ -23,7 +25,7 @@ library(DBI)
 db_file <- "data/project.duckdb"
 
 if (!dir.exists("data/raw")) {
-  stop("Run this script from the project folder (flight_delays/). ",
+  stop("Run this script from the project folder (the one that contains data/ and R/). ",
        "Current folder: ", getwd())
 }
 
@@ -31,206 +33,189 @@ unlink(c(db_file, paste0(db_file, ".wal")))
 con <- dbConnect(duckdb::duckdb(), dbdir = db_file)
 run <- function(sql, ...) invisible(dbExecute(con, sql, ...))
 
-# BTS writes every number with decimals ("-3.00") and every flag as "0.00"/"1.00".
-# These helpers turn that text into integers and TRUE/FALSE.
 run("CREATE MACRO to_int(x)  AS CAST(round(CAST(x AS DOUBLE)) AS INTEGER)")
-run("CREATE MACRO to_bool(x) AS CAST(CAST(x AS DOUBLE) AS BOOLEAN)")
 run("CREATE MACRO to_text(x) AS NULLIF(trim(x), '')")
 
+# NOAA writes damage as text with a unit: '50.00K', '1.2M', '3B' (thousand,
+# million, billion dollars), or a plain number. A blank means not reported.
+# Anything else (one crop value is '0T') becomes missing.
+run("
+CREATE MACRO to_usd(x) AS
+  CASE WHEN regexp_matches(trim(x), '^[0-9.]+[KMB]?$')
+       THEN CAST(regexp_extract(trim(x), '^[0-9.]+') AS DOUBLE) *
+            CASE right(trim(x), 1) WHEN 'K' THEN 1e3 WHEN 'M' THEN 1e6 WHEN 'B' THEN 1e9 ELSE 1 END
+  END")
+
+# NOAA's older files have quotes inside quoted fields (e.g. "S OF "7 MILE" BRIDGE"),
+# which strict CSV parsing rejects. strict_mode = false reads them anyway; the row
+# count still matches the number of records in each file.
+storm_files <- "data/raw/storms/*.csv.gz"
+n_files <- length(list.files("data/raw/storms", pattern = "\\.csv\\.gz$"))
+if (n_files != 30) warning("Expected 30 storm files, found ", n_files)
+
 
 # -----------------------------------------------------------------------------
-# 1. flights
+# 1. storms
 # -----------------------------------------------------------------------------
-# Key: date + airline + flight number + origin. The same flight number can fly
-# several legs a day (e.g. ORD -> DEN -> LAX), so origin is part of the key.
+# One row per event: one event type in one county or forecast zone. A single
+# storm system (an "episode") usually has many events.
+# Locations: NOAA records some events by county (cz_type 'C') and others by
+# National Weather Service forecast zone (cz_type 'Z'). Zones are not counties,
+# so county_fips is filled in only for county events.
 
 run("
-CREATE TABLE flights (
-  flight_date          DATE     NOT NULL,
-  day_of_week          TINYINT,          -- 1 = Monday ... 7 = Sunday
-  airline              VARCHAR  NOT NULL, -- two-letter code, e.g. AA, DL, WN
-  flight_number        INTEGER  NOT NULL,
-  tail_number          VARCHAR,          -- the physical plane, e.g. N104NN
-  origin               VARCHAR  NOT NULL, -- airport code, e.g. ORD
-  origin_city          VARCHAR,
-  origin_state         VARCHAR,
-  dest                 VARCHAR,
-  dest_city            VARCHAR,
-  dest_state           VARCHAR,
-  sched_dep_time       VARCHAR,          -- 'hhmm' local time, text to keep the leading zero
-  dep_time             VARCHAR,          -- actual; '2400' = midnight
-  dep_hour             TINYINT,          -- hour of the scheduled departure, 0-23
-  dep_time_block       VARCHAR,          -- e.g. '0600-0659'
-  dep_delay            INTEGER,          -- minutes, negative = early
-  dep_delayed_15       BOOLEAN,          -- departed 15+ minutes late
-  taxi_out             INTEGER,          -- minutes
-  sched_arr_time       VARCHAR,
-  arr_time             VARCHAR,
-  arr_delay            INTEGER,          -- minutes, negative = early
-  arr_delayed_15       BOOLEAN,          -- arrived 15+ minutes late
-  taxi_in              INTEGER,
-  cancelled            BOOLEAN,
-  cancellation_code    VARCHAR,          -- A carrier, B weather, C air traffic system, D security
-  diverted             BOOLEAN,
-  sched_elapsed_min    INTEGER,          -- scheduled gate-to-gate time
-  actual_elapsed_min   INTEGER,
-  distance_mi          INTEGER,
-  -- delay causes, in minutes; filled in only when arr_delay >= 15
-  carrier_delay        INTEGER,
-  weather_delay        INTEGER,
-  nas_delay            INTEGER,          -- National Airspace System (air traffic control, volume)
-  security_delay       INTEGER,
-  late_aircraft_delay  INTEGER,          -- the plane arrived late from its previous flight
-  PRIMARY KEY (flight_date, airline, flight_number, origin)
-)")
-
-zips <- sort(list.files("data/raw/bts", pattern = "\\.zip$", full.names = TRUE))
-if (length(zips) != 12) warning("Expected 12 flight files, found ", length(zips))
-
-tmp <- file.path(tempdir(), "bts")
-for (z in zips) {
-  cat("Loading", basename(z), "... ")
-  dir.create(tmp, showWarnings = FALSE)
-  csv_name <- grep("\\.csv$", unzip(z, list = TRUE)$Name, value = TRUE)
-  unzip(z, files = csv_name, exdir = tmp)
-  csv <- normalizePath(file.path(tmp, csv_name), winslash = "/")
-
-  n <- dbExecute(con, "
-    INSERT INTO flights
-    SELECT
-      CAST(FlightDate AS DATE),
-      CAST(DayOfWeek AS TINYINT),
-      Reporting_Airline,
-      to_int(Flight_Number_Reporting_Airline),
-      to_text(Tail_Number),
-      Origin, OriginCityName, OriginState,
-      Dest, DestCityName, DestState,
-      to_text(CRSDepTime),
-      to_text(DepTime),
-      CAST(substr(CRSDepTime, 1, 2) AS TINYINT) % 24,
-      DepTimeBlk,
-      to_int(DepDelay), to_bool(DepDel15), to_int(TaxiOut),
-      to_text(CRSArrTime), to_text(ArrTime),
-      to_int(ArrDelay), to_bool(ArrDel15), to_int(TaxiIn),
-      to_bool(Cancelled), to_text(CancellationCode), to_bool(Diverted),
-      to_int(CRSElapsedTime), to_int(ActualElapsedTime), to_int(Distance),
-      to_int(CarrierDelay), to_int(WeatherDelay), to_int(NASDelay),
-      to_int(SecurityDelay), to_int(LateAircraftDelay)
-    FROM read_csv(?, all_varchar = true)",
-    params = list(csv))
-  cat(format(n, big.mark = ","), "rows\n")
-  unlink(tmp, recursive = TRUE)
-}
-
-
-# -----------------------------------------------------------------------------
-# 2. weather
-# -----------------------------------------------------------------------------
-# GHCN-Daily weather-type flags (WT..) are "1" when the event happened and
-# blank otherwise, so blank means FALSE, not missing.
-
-run("
-CREATE TABLE weather (
-  airport          VARCHAR NOT NULL,  -- matches flights.origin / flights.dest
-  date             DATE    NOT NULL,  -- matches flights.flight_date
-  station_id       VARCHAR,
-  station_name     VARCHAR,
-  precip_in        DOUBLE,            -- precipitation, inches
-  snow_in          DOUBLE,            -- snowfall, inches
-  snow_depth_in    DOUBLE,
-  avg_wind_mph     DOUBLE,
-  max_wind_2min_mph DOUBLE,           -- fastest 2-minute wind
-  max_gust_mph     DOUBLE,            -- fastest 5-second wind
-  temp_max_f       INTEGER,
-  temp_min_f       INTEGER,
-  fog              BOOLEAN,
-  thunder          BOOLEAN,
-  ice_pellets      BOOLEAN,           -- ice pellets, sleet, snow pellets or small hail
-  haze_smoke       BOOLEAN,
-  PRIMARY KEY (airport, date)
+CREATE TABLE storms (
+  event_id           INTEGER PRIMARY KEY,
+  episode_id         INTEGER,           -- links to episodes
+  event_type         VARCHAR NOT NULL,  -- e.g. 'Tornado', 'Flash Flood', 'Hail' (56 types)
+  begin_date         DATE    NOT NULL,
+  begin_time         VARCHAR,           -- 'hhmm' local time, text to keep the leading zero
+  begin_hour         TINYINT,           -- 0-23
+  end_date           DATE,
+  end_time           VARCHAR,
+  timezone           VARCHAR,           -- e.g. 'CST-6'
+  year               SMALLINT,
+  month              TINYINT,
+  state              VARCHAR,           -- full name in capitals, e.g. 'TEXAS'
+  state_fips         VARCHAR,           -- 2 digits, e.g. '48'
+  cz_type            VARCHAR,           -- 'C' county, 'Z' forecast zone, 'M' marine zone
+  cz_fips            VARCHAR,           -- 3 digits, county or zone number within the state
+  cz_name            VARCHAR,           -- county or zone name
+  county_fips        VARCHAR,           -- 5 digits (state + county), county events only
+  wfo                VARCHAR,           -- National Weather Service office that wrote the report
+  injuries_direct    INTEGER,
+  injuries_indirect  INTEGER,
+  deaths_direct      INTEGER,
+  deaths_indirect    INTEGER,
+  damage_property_usd DOUBLE,           -- dollars, not adjusted for inflation; missing = not reported
+  damage_crops_usd   DOUBLE,
+  source             VARCHAR,           -- who reported it: 'Trained Spotter', 'Law Enforcement', ...
+  magnitude          DOUBLE,            -- wind speed (knots) or hail size (inches)
+  magnitude_type     VARCHAR,           -- 'EG' estimated gust, 'MG' measured gust, ...
+  flood_cause        VARCHAR,
+  tor_f_scale        VARCHAR,           -- tornado strength: 'F0'-'F5' before 2007, 'EF0'-'EF5' after
+  tor_length_mi      DOUBLE,
+  tor_width_yd       DOUBLE,
+  begin_location     VARCHAR,           -- nearest town
+  begin_lat          DOUBLE,
+  begin_lon          DOUBLE,
+  end_lat            DOUBLE,
+  end_lon            DOUBLE,
+  event_narrative    VARCHAR            -- what happened at this place, written by the forecaster
 )")
 
 run("
-  INSERT INTO weather
+  INSERT INTO storms
   SELECT
-    s.airport,
-    CAST(w.DATE AS DATE),
-    w.STATION,
-    w.NAME,
-    CAST(w.PRCP AS DOUBLE), CAST(w.SNOW AS DOUBLE), CAST(w.SNWD AS DOUBLE),
-    CAST(w.AWND AS DOUBLE), CAST(w.WSF2 AS DOUBLE), CAST(w.WSF5 AS DOUBLE),
-    to_int(w.TMAX), to_int(w.TMIN),
-    coalesce(trim(w.WT01) = '1', FALSE),
-    coalesce(trim(w.WT03) = '1', FALSE),
-    coalesce(trim(w.WT04) = '1', FALSE),
-    coalesce(trim(w.WT08) = '1', FALSE)
-  FROM read_csv('data/raw/weather/ghcnd_daily_2025.csv', all_varchar = true) AS w
-  JOIN read_csv('data/raw/weather/airport_station.csv', all_varchar = true) AS s
-    ON w.STATION = s.station_id")
+    CAST(EVENT_ID AS INTEGER),
+    CAST(EPISODE_ID AS INTEGER),
+    EVENT_TYPE,
+    make_date(CAST(substr(BEGIN_YEARMONTH, 1, 4) AS INTEGER),
+              CAST(substr(BEGIN_YEARMONTH, 5, 2) AS INTEGER), CAST(BEGIN_DAY AS INTEGER)),
+    lpad(BEGIN_TIME, 4, '0'),
+    CAST(CAST(BEGIN_TIME AS INTEGER) // 100 AS TINYINT),
+    make_date(CAST(substr(END_YEARMONTH, 1, 4) AS INTEGER),
+              CAST(substr(END_YEARMONTH, 5, 2) AS INTEGER), CAST(END_DAY AS INTEGER)),
+    lpad(END_TIME, 4, '0'),
+    to_text(CZ_TIMEZONE),
+    CAST(YEAR AS SMALLINT),
+    CAST(substr(BEGIN_YEARMONTH, 5, 2) AS TINYINT),
+    to_text(STATE),
+    lpad(STATE_FIPS, 2, '0'),
+    CZ_TYPE,
+    lpad(CZ_FIPS, 3, '0'),
+    to_text(CZ_NAME),
+    CASE WHEN CZ_TYPE = 'C' THEN lpad(STATE_FIPS, 2, '0') || lpad(CZ_FIPS, 3, '0') END,
+    to_text(WFO),
+    to_int(INJURIES_DIRECT), to_int(INJURIES_INDIRECT),
+    to_int(DEATHS_DIRECT),   to_int(DEATHS_INDIRECT),
+    to_usd(DAMAGE_PROPERTY), to_usd(DAMAGE_CROPS),
+    to_text(SOURCE),
+    CAST(MAGNITUDE AS DOUBLE), to_text(MAGNITUDE_TYPE),
+    to_text(FLOOD_CAUSE),
+    to_text(TOR_F_SCALE), CAST(TOR_LENGTH AS DOUBLE), CAST(TOR_WIDTH AS DOUBLE),
+    to_text(BEGIN_LOCATION),
+    CAST(BEGIN_LAT AS DOUBLE), CAST(BEGIN_LON AS DOUBLE),
+    CAST(END_LAT AS DOUBLE),   CAST(END_LON AS DOUBLE),
+    to_text(EVENT_NARRATIVE)
+  FROM read_csv(?, all_varchar = true, union_by_name = true, strict_mode = false)",
+  params = list(storm_files))
 
 
 # -----------------------------------------------------------------------------
-# 3. asrs
+# 2. episodes
 # -----------------------------------------------------------------------------
-# The file has two header rows; the real column names are on the second, so
-# skip = 1. Columns that appear twice (two aircraft, two reporters) get a "_1"
-# suffix from DuckDB; we keep aircraft 1 and both narratives.
-# NASA hides most locations as "ZZZ"; those become a missing airport.
-# A report at an airport ("ORD.Airport") or its control tower ("ORD.Tower") gets
-# that airport; approach control ("PHL.TRACON") and en-route centers ("ZNY.ARTCC")
-# cover whole regions, so they get none.
+# NOAA repeats the episode narrative (the story of the whole storm system) on
+# every event of the episode, so it is stored once here. For 70 episodes the
+# repeated text differs slightly between events; we keep the one on the
+# episode's first event (lowest event_id).
 
 run("
-CREATE TABLE asrs (
-  acn                  INTEGER PRIMARY KEY, -- NASA report number
-  month                DATE,                -- first day of the month of the incident
-  local_time           VARCHAR,             -- e.g. '0601-1200'
-  locale               VARCHAR,             -- raw location, e.g. 'ORD.Airport', 'ZZZ.ARTCC'
-  airport              VARCHAR,             -- airport code when known, else missing
-  state                VARCHAR,
-  flight_conditions    VARCHAR,             -- VMC / IMC / mixed
-  weather_elements     VARCHAR,             -- NASA's coded weather, mostly empty
-  light                VARCHAR,             -- daylight, night, ...
-  aircraft_operator    VARCHAR,
-  make_model           VARCHAR,
-  flight_phase         VARCHAR,
-  reporter_function    VARCHAR,             -- captain, first officer, controller, ...
-  anomaly              VARCHAR,
-  contributing_factors VARCHAR,
-  primary_problem      VARCHAR,
-  result               VARCHAR,
-  narrative            VARCHAR,             -- the reporter's own words
-  narrative_2          VARCHAR,             -- a second reporter's account, if any
-  synopsis             VARCHAR              -- NASA analyst's 1-2 sentence summary
+CREATE TABLE episodes (
+  episode_id         INTEGER PRIMARY KEY,
+  episode_narrative  VARCHAR            -- missing for episodes NOAA wrote no story for
 )")
 
 run("
-  INSERT INTO asrs
+  INSERT INTO episodes
   SELECT
-    CAST(ACN AS INTEGER),
-    CAST(strptime(Date || '01', '%Y%m%d') AS DATE),
-    to_text(\"Local Time Of Day\"),
-    to_text(\"Locale Reference\"),
-    CASE WHEN split_part(split_part(\"Locale Reference\", ';', 1), '.', 2) IN ('Airport', 'Tower')
-          AND NOT starts_with(\"Locale Reference\", 'ZZZ')
-         THEN split_part(\"Locale Reference\", '.', 1) END,
-    to_text(\"State Reference\"),
-    to_text(\"Flight Conditions\"),
-    to_text(\"Weather Elements / Visibility\"),
-    to_text(Light),
-    to_text(\"Aircraft Operator\"),
-    to_text(\"Make Model Name\"),
-    to_text(\"Flight Phase\"),
-    to_text(\"Function\"),
-    to_text(Anomaly),
-    to_text(\"Contributing Factors / Situations\"),
-    to_text(\"Primary Problem\"),
-    to_text(Result),
-    to_text(Narrative),
-    to_text(Narrative_1),
-    to_text(Synopsis)
-  FROM read_csv('data/raw/text/asrs_2025_part121.csv', skip = 1, all_varchar = true)
-  WHERE ACN IS NOT NULL")
+    CAST(EPISODE_ID AS INTEGER),
+    to_text(arg_min(EPISODE_NARRATIVE, CAST(EVENT_ID AS INTEGER))
+            FILTER (WHERE to_text(EPISODE_NARRATIVE) IS NOT NULL))
+  FROM read_csv(?, all_varchar = true, union_by_name = true, strict_mode = false)
+  WHERE EPISODE_ID IS NOT NULL
+  GROUP BY 1",
+  params = list(storm_files))
+
+
+# -----------------------------------------------------------------------------
+# 3. fema
+# -----------------------------------------------------------------------------
+# One row per area (usually a county) included in a declaration. A county code
+# of '000' means the declaration covers the whole state; those rows get no
+# county_fips. Declaration types: DR major disaster, EM emergency,
+# FM fire management.
+
+run("
+CREATE TABLE fema (
+  id                 VARCHAR PRIMARY KEY, -- FEMA's record id
+  disaster_number    INTEGER NOT NULL,
+  declaration        VARCHAR,             -- e.g. 'DR-4332-TX'
+  declaration_type   VARCHAR,             -- 'DR', 'EM' or 'FM'
+  declaration_date   DATE,
+  incident_type      VARCHAR,             -- e.g. 'Hurricane', 'Severe Storm', 'Flood'
+  title              VARCHAR,             -- e.g. 'HURRICANE HARVEY'
+  incident_begin     DATE,
+  incident_end       DATE,                -- missing while the incident is ongoing
+  state              VARCHAR,             -- 2-letter code, e.g. 'TX'
+  state_fips         VARCHAR,             -- matches storms.state_fips
+  county_fips        VARCHAR,             -- 5 digits, matches storms.county_fips
+  designated_area    VARCHAR,             -- e.g. 'Harris (County)'
+  individual_assistance BOOLEAN,          -- aid to households
+  public_assistance  BOOLEAN,             -- aid to local governments for repairs
+  hazard_mitigation  BOOLEAN
+)")
+
+run("
+  INSERT INTO fema
+  SELECT
+    id,
+    CAST(disasterNumber AS INTEGER),
+    femaDeclarationString,
+    declarationType,
+    CAST(substr(declarationDate, 1, 10) AS DATE),
+    incidentType,
+    to_text(declarationTitle),
+    CAST(substr(incidentBeginDate, 1, 10) AS DATE),
+    CAST(substr(incidentEndDate, 1, 10) AS DATE),
+    state,
+    fipsStateCode,
+    CASE WHEN fipsCountyCode <> '000' THEN fipsStateCode || fipsCountyCode END,
+    to_text(designatedArea),
+    CAST(CAST(iaProgramDeclared AS INTEGER) AS BOOLEAN),
+    CAST(CAST(paProgramDeclared AS INTEGER) AS BOOLEAN),
+    CAST(CAST(hmProgramDeclared AS INTEGER) AS BOOLEAN)
+  FROM read_csv('data/raw/fema/DisasterDeclarationsSummaries.csv', all_varchar = true)")
 
 
 # -----------------------------------------------------------------------------
@@ -239,38 +224,42 @@ run("
 
 cat("\n--- Rows per table\n")
 print(dbGetQuery(con, "
-  SELECT 'flights' AS tbl, count(*) AS n_rows FROM flights UNION ALL
-  SELECT 'weather', count(*) FROM weather UNION ALL
-  SELECT 'asrs',    count(*) FROM asrs"))
+  SELECT 'storms' AS tbl, count(*) AS n_rows FROM storms UNION ALL
+  SELECT 'episodes', count(*) FROM episodes UNION ALL
+  SELECT 'fema',     count(*) FROM fema"))
 
-cat("\n--- Flights per month\n")
+cat("\n--- Storm events per year\n")
 print(dbGetQuery(con, "
-  SELECT month(flight_date) AS month, count(*) AS flights,
-         sum(cancelled::INT) AS cancelled, sum(diverted::INT) AS diverted
-  FROM flights GROUP BY 1 ORDER BY 1"))
+  SELECT year, count(*) AS events, sum(deaths_direct) AS deaths,
+         round(sum(damage_property_usd) / 1e9, 1) AS property_damage_billion
+  FROM storms GROUP BY 1 ORDER BY 1"))
 
-cat("\n--- Missing values in key flight columns\n")
+cat("\n--- How much is filled in\n")
 print(dbGetQuery(con, "
-  SELECT count(*) AS n,
-         count(tail_number) AS n_tail_number,
-         count(dep_delay)   AS n_dep_delay,
-         count(arr_delay)   AS n_arr_delay,
-         count(carrier_delay) AS n_delay_causes
-  FROM flights"))
+  SELECT count(*) AS events,
+         count(event_narrative)     AS with_event_narrative,
+         count(damage_property_usd) AS with_property_damage,
+         count(county_fips)         AS with_county,
+         count(begin_lat)           AS with_lat_lon
+  FROM storms"))
+print(dbGetQuery(con, "
+  SELECT count(*) AS episodes, count(episode_narrative) AS with_episode_narrative
+  FROM episodes"))
 
-cat("\n--- Flights at the 30 weather airports that find their day's weather\n")
+cat("\n--- Every storm event finds its episode\n")
 print(dbGetQuery(con, "
-  SELECT count(*) AS flights_at_30_airports,
-         count(w.date) AS matched_to_weather
-  FROM flights f
-  LEFT JOIN weather w ON f.origin = w.airport AND f.flight_date = w.date
-  WHERE f.origin IN (SELECT DISTINCT airport FROM weather)"))
+  SELECT count(*) AS events, count(e.episode_id) AS matched_to_episode
+  FROM storms s LEFT JOIN episodes e USING (episode_id)"))
 
-cat("\n--- ASRS reports with a known airport\n")
+cat("\n--- County storm events that fall inside a FEMA declaration for that county\n")
 print(dbGetQuery(con, "
-  SELECT count(*) AS reports, count(airport) AS with_airport,
-         count(airport) FILTER (WHERE airport IN (SELECT DISTINCT airport FROM weather)) AS at_30_airports
-  FROM asrs"))
+  SELECT count(*) AS county_events,
+         count(*) FILTER (WHERE EXISTS (
+           SELECT 1 FROM fema f
+           WHERE f.county_fips = s.county_fips
+             AND s.begin_date BETWEEN f.incident_begin AND coalesce(f.incident_end, f.incident_begin)
+         )) AS in_fema_declaration
+  FROM storms s WHERE s.county_fips IS NOT NULL"))
 
 dbDisconnect(con, shutdown = TRUE)
 cat("\nDone:", db_file, "(", round(file.size(db_file) / 1e6), "MB )\n")

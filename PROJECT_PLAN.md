@@ -1,47 +1,57 @@
-# Project Plan: Why Are Some Flights Always Delayed?
+# Project Plan: Which Storms Hurt America the Most?
 
-**Topic:** Why U.S. flights get delayed in 2025: which airlines, airports and times are worst,
-how much weather makes it worse, and how one late flight passes its delay on to the same
-plane's later flights. NASA pilot and controller safety reports add the human side.
+**Topic:** 30 years of U.S. storms (1996-2025): which kinds of storms kill, injure and destroy
+the most, where and when they hit, whether they are getting worse, and which become federal
+disasters. Forecasters' written storm reports add what the numbers leave out.
+
+**Why we changed topic:** another group uses the BTS flight data. The flight version is saved
+under the git tag `flight-version`.
 
 ## Research questions
 
-1. **Who and when:** Which airlines, airports and times of day have the most delays, and what causes do airlines report?
-2. **Weather:** How much worse are delays on days with rain, snow, strong wind or thunderstorms?
-3. **Domino effect:** When a plane arrives late, how much of that delay carries into its next flight? Does delay build up over the day?
-4. **Text:** What themes appear in safety reports, and how do they relate to weather and the delay patterns?
+1. **What and where:** Which storm types cause the most deaths, injuries and damage, and in which states, seasons and hours?
+2. **Over time:** Have storms become more frequent or more damaging from 1996 to 2025?
+3. **From storm to disaster:** Which storms lead to a FEMA disaster declaration? How do declared and undeclared storms differ in deaths and damage, and does that differ by region?
+4. **Text:** What do the narratives tell us that the columns do not, e.g. how people died (in vehicles, in mobile homes), what was damaged, and which words mark the deadliest events?
 
 ## Data
 
 | Folder | Dataset | Source | Size | Role |
 |---|---|---|---|---|
-| `data/raw/bts/` | Flights, 2025 | U.S. DOT, Bureau of Transportation Statistics (prezipped On-Time files) | 7,001,619 rows | Primary |
-| `data/raw/weather/` | Daily weather, top 30 airports, 2025 | NOAA NCEI GHCN-Daily | ~11,000 rows | Secondary: weather |
-| `data/raw/text/` | Safety reports, Part 121, 2025 | NASA ASRS Database Online | 3,370 reports | Secondary: free text |
-| `data/raw/lookups/` | Airline and airport names | BTS lookup tables | small | Helper (pending: BTS site down) |
+| `data/raw/storms/` | Storm events, 1996-2025 | NOAA NCEI Storm Events Database | 1,780,730 rows, 51 columns | Primary (with free text) |
+| `data/raw/fema/` | Disaster declarations, 1953-today | FEMA OpenFEMA | 70,596 rows | Secondary: government response |
+
+Free text is in the primary dataset: event narratives (1.09M) and episode narratives (275k).
 
 ## Steps
 
 | Step | What | Script | Status |
 |---|---|---|---|
 | 1 | Questions and roles | — | Done |
-| 2 | Download data | `R/01_download.R` | Done (lookups pending) |
+| 2 | Download data | `R/01_download.R` | Done |
 | 3 | Build DuckDB database (clean types, keep all rows, keep useful columns) | `R/02_build_db.R` | Done |
 | 4 | Exploration: summary tables and first charts | `R/03_eda.R` | **Next** |
-| 5a | Q1 who and when | `R/04_who_when.R` | |
-| 5b | Q2 weather (join flights + weather on airport and date) | `R/05_weather.R` | |
-| 5c | Q3 domino effect (LAG over tail number) | `R/06_domino.R` | |
-| 5d | Q4 text mining (**both ASRS limits handled here**) | `R/07_text.R` | |
-| 6 | Killer Plot (grid only) | `R/08_killer_plot.R` | concept from week 2 |
+| 5a | Q1 what and where (by type, state, month, hour) | `R/04_what_where.R` | |
+| 5b | Q2 over time (trends; inflation adjustment) | `R/05_trends.R` | |
+| 5c | Q3 storm to disaster (join storms + fema on county and dates) | `R/06_fema.R` | |
+| 5d | Q4 text mining (word counts, words by event type, deadly vs. not) | `R/07_text.R` | |
+| 6 | Killer Plot (grid only) | `R/08_killer_plot.R` | idea below |
 | 7 | Report (Quarto PDF, 12-15 pages) | `report/report.qmd` | |
 | 8 | Shiny app + Reveal.js slides + rehearsal | `shiny/`, `slides/` | |
 
-## The two ASRS limits: where each is handled
+**Killer Plot idea:** a U.S. tile map drawn with `grid` rectangles, one tile per state. Each tile
+holds a small 30-year line of damage or deaths, colored by that state's deadliest storm type.
+In Shiny, the user picks the storm type and the measure (deaths, injuries, damage).
 
-| Limit | Step 3 (database) | Step 5d (text analysis) | Step 7 (report) |
+## Known limits and where they are handled
+
+| Limit | Step 3 (database) | Step 5 (analysis) | Step 7 (report) |
 |---|---|---|---|
-| **1. Most airports hidden** ("ZZZ"; 436 reports at top-30 airports) | Extract airport code; `ZZZ` becomes NULL; month becomes a real date | Link **all** reports by **month**; link by **airport** only for hubs with >= 20 reports (ORD, SFO, EWR, IAH, CLT, DEN) | One sentence in Limitations |
-| **2. Weather field mostly empty** (298 of 3,370 filled) | Keep NASA's weather field as is | Build our own weather flags from narrative keywords (915 reports mention weather); validate against NASA's 298 labels (currently 68% agreement, improve the word list); compare monthly weather-report share with NOAA bad-weather days and BTS weather delays | Report agreement rate; present as a finding (text holds 3x more weather information than the coded field) |
+| **Damage not adjusted for inflation** | Keep NOAA's dollars as recorded | 5b: convert to 2025 dollars with the BLS consumer price index (small extra table) | State which dollars are used |
+| **Reporting changed over time** (more spotters, better radar, F to EF scale in 2007) | Keep the scale as recorded | 5b: compare deaths and big-damage events, which are less affected than small hail or wind reports | One paragraph in Limitations |
+| **Zones are not counties** (41% of events) | `county_fips` only for county events | 5c: link zone events to FEMA by state; report the share linked by county | One sentence in Limitations |
+| **Damage often missing** | Missing stays missing, not 0 | Say how many events have damage in each chart | One sentence in Limitations |
+| **Not every event has a narrative** (61%) | Keep missing as missing | 5d: compare events with and without text | One sentence in Limitations |
 
 ## Rules we follow
 
