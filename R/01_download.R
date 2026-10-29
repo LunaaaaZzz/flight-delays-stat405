@@ -10,6 +10,9 @@
 #      into data/raw/storms/
 #   2. Disaster declarations (FEMA): downloads the full list of federal disaster
 #      declarations into data/raw/fema/
+#   3. State population (Census): downloads the state population estimates
+#      into data/raw/census/
+#   4. Writes data/states.csv, one clean row per state, from the Census file
 #
 # Files that already exist are skipped, so it is safe to run again.
 # Uses base R only: no packages needed.
@@ -79,6 +82,58 @@ if (file.exists(fema_file)) {
   download.file("https://www.fema.gov/api/open/v2/DisasterDeclarationsSummaries.csv",
                 fema_file, mode = "wb", quiet = TRUE)
 }
+
+
+# -----------------------------------------------------------------------------
+# 3. State population - Census Bureau, population estimates, Vintage 2025
+# -----------------------------------------------------------------------------
+# One row per state, plus rows for the U.S. and its regions and divisions.
+
+census_dir  <- "data/raw/census"
+census_file <- file.path(census_dir, "NST-EST2025-ALLDATA.csv")
+dir.create(census_dir, recursive = TRUE, showWarnings = FALSE)
+
+if (file.exists(census_file)) {
+  cat("Already have", census_file, "\n")
+} else {
+  cat("Downloading", census_file, "...\n")
+  download.file(paste0("https://www2.census.gov/programs-surveys/popest/datasets/",
+                       "2020-2025/state/totals/NST-EST2025-ALLDATA.csv"),
+                census_file, mode = "wb", quiet = TRUE)
+}
+
+
+# -----------------------------------------------------------------------------
+# 4. data/states.csv - one row per state, made from the Census file
+# -----------------------------------------------------------------------------
+# Keeps the 50 states, DC and Puerto Rico (SUMLEV 040), with clear column names.
+# `state` is the name in capitals, written as in the storm data ('NEW YORK');
+# `state_fips` is the 2-digit code that joins to storms.state_fips.
+
+census <- read.csv(census_file, colClasses = "character")
+census <- census[census$SUMLEV == "040", ]
+
+regions   <- c("1" = "Northeast", "2" = "Midwest", "3" = "South", "4" = "West")
+divisions <- c("1" = "New England", "2" = "Middle Atlantic",
+               "3" = "East North Central", "4" = "West North Central",
+               "5" = "South Atlantic", "6" = "East South Central",
+               "7" = "West South Central", "8" = "Mountain", "9" = "Pacific")
+
+states <- data.frame(
+  state_fips = census$STATE,
+  state      = toupper(census$NAME),
+  state_name = census$NAME,
+  region     = unname(regions[census$REGION]),     # missing for Puerto Rico
+  division   = unname(divisions[census$DIVISION]),
+  pop_2020   = as.integer(census$POPESTIMATE2020),
+  pop_2021   = as.integer(census$POPESTIMATE2021),
+  pop_2022   = as.integer(census$POPESTIMATE2022),
+  pop_2023   = as.integer(census$POPESTIMATE2023),
+  pop_2024   = as.integer(census$POPESTIMATE2024),
+  pop_2025   = as.integer(census$POPESTIMATE2025)
+)
+write.csv(states, "data/states.csv", row.names = FALSE, na = "")
+cat("Wrote data/states.csv:", nrow(states), "states\n")
 
 cat("\nStorm files:", length(list.files(storm_dir, pattern = "\\.csv\\.gz$")),
     "of", length(years), "\n")

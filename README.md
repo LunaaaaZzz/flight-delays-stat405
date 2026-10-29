@@ -52,6 +52,19 @@ All data were downloaded on **October 28, 2026**.
   the same county and dates.
 - **Saved as:** `data/raw/fema/DisasterDeclarationsSummaries.csv` (about 24 MB, not on GitHub)
 
+### 3. State population (secondary dataset)
+
+- **Source:** U.S. Census Bureau, Population Estimates Program, Vintage 2025 state totals
+- **Website:** https://www.census.gov/programs-surveys/popest.html
+- **File used:** https://www2.census.gov/programs-surveys/popest/datasets/2020-2025/state/totals/NST-EST2025-ALLDATA.csv
+- **What it adds:** population, region and division, e.g. for storm deaths per million people
+- **Saved as:**
+  - `data/raw/census/NST-EST2025-ALLDATA.csv` (the original file)
+  - `data/states.csv` (made by `R/01_download.R`): one row per state (50 states, DC, Puerto Rico),
+    with `state_fips`, `state`, `state_name`, `region`, `division`, `pop_2020` ... `pop_2025`
+- **Joins on:** `state_fips`. NOAA uses its own codes for lakes, seas and territories (81-99;
+  Puerto Rico is 99 in NOAA but 72 in the Census), so those storm rows find no state.
+
 ## Folder structure
 
 ```
@@ -60,6 +73,8 @@ flight_delays/
     raw/              original downloads, never edited (not on GitHub)
       storms/         NOAA storm events, one file per year
       fema/           FEMA disaster declarations
+      census/         Census state population
+    states.csv        one row per state, made from the Census file
     project.duckdb    database built by the scripts (not on GitHub)
   R/                  scripts, run in numbered order
   report/             Quarto report (PDF)
