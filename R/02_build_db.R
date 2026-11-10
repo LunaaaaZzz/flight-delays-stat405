@@ -3,13 +3,17 @@
 # =============================================================================
 #
 # Run from the project folder, after R/01_download.R.
-# Creates data/project.duckdb with three tables:
+# Creates data/project.duckdb with four tables:
 #
 #   storms    one row per storm event, 1996-2025 (NOAA)              ~1.78M rows
 #   episodes  one row per storm episode (a storm system), with its
 #             narrative (NOAA)                                       ~394,000 rows
 #   fema      one row per county in a federal disaster declaration,
 #             1953-today (FEMA)                                      ~70,000 rows
+#   states    one row per state, with population (Census)            52 rows
+#
+# and three views for the flipped class problems: main_data, second_data,
+# clean_data.
 #
 # Rules (see PROJECT_PLAN.md):
 #   - keep only useful columns, give them clear names and proper types
@@ -219,14 +223,71 @@ run("
 
 
 # -----------------------------------------------------------------------------
-# 4. Checks
+# 4. states
+# -----------------------------------------------------------------------------
+# One row per state (50 states, DC, Puerto Rico), from data/states.csv, which
+# R/01_download.R makes from the Census file. Joins to storms by state name:
+# the codes differ for Puerto Rico (99 in NOAA, 72 in the Census). NOAA's
+# lakes, coastal waters and other territories have no row here.
+
+run("
+CREATE TABLE states (
+  state_fips  VARCHAR PRIMARY KEY,  -- Census code, e.g. '48'
+  state       VARCHAR NOT NULL,     -- capitals, as in storms.state: 'TEXAS'
+  state_name  VARCHAR NOT NULL,     -- 'Texas'
+  region      VARCHAR,              -- Census region; missing for Puerto Rico
+  division    VARCHAR,
+  pop_2020    BIGINT, pop_2021 BIGINT, pop_2022 BIGINT,
+  pop_2023    BIGINT, pop_2024 BIGINT, pop_2025 BIGINT
+)")
+run("INSERT INTO states BY NAME
+     SELECT * FROM read_csv('data/states.csv', types = {'state_fips': 'VARCHAR'})")
+
+
+# -----------------------------------------------------------------------------
+# 5. Views for the flipped class problems (Modules 8 and 9)
+# -----------------------------------------------------------------------------
+# main_data and second_data are the course's names for our two datasets.
+# clean_data is our cleaned view (Module 8, Part 2, C1), with join_key, the
+# cleaned state name that joins to states (Module 9, E2):
+#   clean_data c JOIN states s ON c.join_key = lower(s.state_name)
+
+run("CREATE VIEW main_data   AS SELECT * FROM storms")
+run("CREATE VIEW second_data AS SELECT * FROM states")
+run("
+CREATE VIEW clean_data AS
+SELECT event_id, episode_id, event_type, state, state_fips, cz_name,
+       begin_date, year, month,
+       CAST(date_trunc('month', begin_date) AS DATE) AS month_date,
+       injuries_direct, injuries_indirect, deaths_direct, deaths_indirect,
+       damage_property_usd, damage_crops_usd, magnitude, tor_f_scale,
+       begin_lat, begin_lon,
+       CASE
+         WHEN damage_property_usd IS NULL THEN NULL
+         WHEN damage_property_usd = 0 THEN 'none'
+         WHEN damage_property_usd < 10000 THEN 'under 10k'
+         WHEN damage_property_usd < 1000000 THEN '10k to 1M'
+         ELSE '1M and over'
+       END AS damage_band,
+       lower(regexp_replace(trim(state), '\\s+', ' ', 'g')) AS join_key
+FROM main_data")
+
+
+# -----------------------------------------------------------------------------
+# 6. Checks
 # -----------------------------------------------------------------------------
 
 cat("\n--- Rows per table\n")
 print(dbGetQuery(con, "
   SELECT 'storms' AS tbl, count(*) AS n_rows FROM storms UNION ALL
   SELECT 'episodes', count(*) FROM episodes UNION ALL
-  SELECT 'fema',     count(*) FROM fema"))
+  SELECT 'fema',     count(*) FROM fema UNION ALL
+  SELECT 'states',   count(*) FROM states"))
+
+cat("\n--- Storm events that find their state (by name)\n")
+print(dbGetQuery(con, "
+  SELECT count(*) AS events, count(s.state_fips) AS matched_to_state
+  FROM clean_data c LEFT JOIN states s ON c.join_key = lower(s.state_name)"))
 
 cat("\n--- Storm events per year\n")
 print(dbGetQuery(con, "

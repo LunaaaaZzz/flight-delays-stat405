@@ -20,6 +20,7 @@ under the git tag `flight-version`.
 |---|---|---|---|---|
 | `data/raw/storms/` | Storm events, 1996-2025 | NOAA NCEI Storm Events Database | 1,780,730 rows, 51 columns | Primary (with free text) |
 | `data/raw/fema/` | Disaster declarations, 1953-today | FEMA OpenFEMA | 70,596 rows | Secondary: government response |
+| `data/raw/census/`, `data/states.csv` | State population 2020-2025 | Census Bureau | 52 rows | Secondary: per-person rates, regions |
 
 Free text is in the primary dataset: event narratives (1.09M) and episode narratives (275k).
 

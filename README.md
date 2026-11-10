@@ -101,6 +101,7 @@ same as everyone else's:
 | `storms` | 1,780,730 |
 | `episodes` | 394,383 |
 | `fema` | 70,596 |
+| `states` | 52 |
 
 NOAA and FEMA update their files from time to time, so a later download may differ slightly.
 
@@ -124,6 +125,11 @@ dbDisconnect(con, shutdown = TRUE)
 | `storms` | one storm event | `event_id` | `episode_id`, `event_type`, `begin_date`, `begin_hour`, `year`, `month`, `state`, `county_fips`, `injuries_direct`, `deaths_direct`, `damage_property_usd`, `damage_crops_usd`, `magnitude`, `tor_f_scale`, `begin_lat`, `begin_lon`, `event_narrative` |
 | `episodes` | one storm system | `episode_id` | `episode_narrative` |
 | `fema` | one county in one declaration | `id` | `disaster_number`, `declaration_type`, `incident_type`, `title`, `incident_begin`, `incident_end`, `state_fips`, `county_fips` |
+| `states` | one state (50 states, DC, Puerto Rico) | `state_fips` | `state`, `state_name`, `region`, `division`, `pop_2020` ... `pop_2025` |
+
+The database also has three views for the flipped class problems: `main_data` (= `storms`),
+`second_data` (= `states`) and `clean_data` (the main storm columns, plus `damage_band` and
+`join_key`, the cleaned state name).
 
 Column descriptions are in the comments of `R/02_build_db.R`.
 
@@ -133,6 +139,9 @@ Column descriptions are in the comments of `R/02_build_db.R`.
 - `storms` to `fema`: same county and the storm began during the incident:
   `storms.county_fips = fema.county_fips AND storms.begin_date BETWEEN fema.incident_begin AND fema.incident_end`.
   Storms recorded by forecast zone have no county, so they link by state only (`state_fips`).
+- `storms` to `states`: by name, `lower(storms.state) = lower(states.state_name)` (or
+  `clean_data.join_key`). Not by code: Puerto Rico is 99 in NOAA but 72 in the Census.
+  52,423 events (lakes, coastal waters, other territories) have no state.
 
 ### Things to know
 
