@@ -38,8 +38,8 @@ Free text is in the primary dataset: event narratives (1.09M) and episode narrat
 | 5c | Q3 storm to disaster (join storms + fema on county and dates) | `R/06_fema.R` | Done (`output/q3/`) |
 | 5d | Q4 text mining (word counts, words by event type, deadly vs. not) | `R/07_text.R` | Done (`output/q4/`) |
 | 6 | Killer Plot (grid only) | `R/08_killer_plot.R`, `R/killer_plot_functions.R` | Done (`output/killer_plot/`) |
-| 7 | Shiny app showing the Killer Plot | `shiny/` | **Next** |
-| 8 | Report (Quarto PDF, 12-15 pages) | `report/report.qmd` | |
+| 7 | Shiny app showing the Killer Plot | `shiny/app.R` | Done |
+| 8 | Report (Quarto PDF, 12-15 pages) | `report/report.qmd` | **Next** |
 | 9 | Reveal.js slides + rehearsal (teammates) | `slides/` | |
 
 **Killer Plot:** a U.S. tile map drawn with `grid` only, one square per state (plus DC and Puerto

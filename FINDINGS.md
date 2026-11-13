@@ -236,7 +236,16 @@ in heat deaths (Q2) is partly a change in who counts them.
 ## Killer Plot
 
 Scripts: `R/killer_plot_functions.R` (the drawing, `grid` only) and `R/08_killer_plot.R`.
-Charts: `output/killer_plot/`. Shiny app: coming next.
+Charts: `output/killer_plot/`. Shiny app: `shiny/app.R`.
+
+**How to open the Shiny app (for the demo):**
+1. Pull from GitHub. You do **not** need the database: the app uses `data/killer_plot_data.csv`.
+2. Install the package once: `install.packages("shiny")`.
+3. In RStudio, open `shiny/app.R` and click **Run App** (top right of the editor).
+   Or in the console, from the project folder: `shiny::runApp("shiny")`.
+4. Pick a **Storm group** and a **Measure**; the map redraws in a second or two. Below the map is
+   a table of the 5 states with the highest rate.
+5. Test it on the laptop you will present from, before the day.
 
 **What it is:** a map of the U.S. made of squares, one per state (plus DC and Puerto Rico),
 placed roughly where the state is. It puts Q1 (what and where) and Q2 (over time) in one picture.
@@ -276,8 +285,11 @@ placed roughly where the state is. It puts Q1 (what and where) and Q2 (over time
 - Alabama 3,774 injuries, Oklahoma 2,340, Tennessee 2,343, Missouri 2,319.
 - Alabama's big spike is the April 2011 outbreak; Missouri's is Joplin (2011).
 
-**In the Shiny app** (coming next) the audience can pick any storm group and measure, and the map
-redraws. Good demo: start with all storms / deaths, then switch to Heat, then to Tornado / injuries.
+**Suggested demo (about 1 minute):**
+1. All storms / Deaths: "the North dies of winter, the Southwest of heat, the South of tornadoes".
+2. Switch to Heat: "Arizona and Nevada, and their lines climb after 2015".
+3. Switch to Tornado / Injuries: "the South and Plains; Alabama's spike is April 2011".
+4. All storms / Damage: "damage is a few hurricane spikes on the Gulf coast".
 
 ---
 

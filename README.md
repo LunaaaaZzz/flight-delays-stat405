@@ -96,7 +96,7 @@ flight_delays/
 
 ## How to set up the project
 
-1. Install R, RStudio, and the packages `DBI` and `duckdb`.
+1. Install R, RStudio, and the packages `DBI`, `duckdb`, `ggplot2`, `scales` and `shiny`.
 2. Clone this repository. In RStudio: **File > New Project > Version Control > Git**, and paste
    `https://github.com/LunaaaaZzz/flight-delays-stat405.git`.
 3. Make sure R's working folder is the project folder (the one that contains `data/` and `R/`).
