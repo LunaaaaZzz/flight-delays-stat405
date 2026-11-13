@@ -35,9 +35,9 @@ Free text is in the primary dataset: event narratives (1.09M) and episode narrat
 | 4 | Exploration: summary tables and first charts (`output/eda/`) | `R/03_eda.R` | Done |
 | 5a | Q1 what and where (by type, state, month, hour) | `R/04_what_where.R` | Done (`output/q1/`) |
 | 5b | Q2 over time (trends; inflation adjustment) | `R/05_trends.R` | Done (`output/q2/`) |
-| 5c | Q3 storm to disaster (join storms + fema on county and dates) | `R/06_fema.R` | **Next** |
-| 5d | Q4 text mining (word counts, words by event type, deadly vs. not) | `R/07_text.R` | |
-| 6 | Killer Plot (grid only) | `R/08_killer_plot.R` | idea below |
+| 5c | Q3 storm to disaster (join storms + fema on county and dates) | `R/06_fema.R` | Done (`output/q3/`) |
+| 5d | Q4 text mining (word counts, words by event type, deadly vs. not) | `R/07_text.R` | Done (`output/q4/`) |
+| 6 | Killer Plot (grid only) | `R/08_killer_plot.R` | **Next** (idea below) |
 | 7 | Report (Quarto PDF, 12-15 pages) | `report/report.qmd` | |
 | 8 | Shiny app + Reveal.js slides + rehearsal | `shiny/`, `slides/` | |
 
