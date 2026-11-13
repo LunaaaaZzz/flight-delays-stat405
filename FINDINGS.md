@@ -235,7 +235,49 @@ in heat deaths (Q2) is partly a change in who counts them.
 
 ## Killer Plot
 
-*Coming (`R/08_killer_plot.R` and the Shiny app).*
+Scripts: `R/killer_plot_functions.R` (the drawing, `grid` only) and `R/08_killer_plot.R`.
+Charts: `output/killer_plot/`. Shiny app: coming next.
+
+**What it is:** a map of the U.S. made of squares, one per state (plus DC and Puerto Rico),
+placed roughly where the state is. It puts Q1 (what and where) and Q2 (over time) in one picture.
+
+**How to read one square (say this on the slide):**
+- **Color:** how much harm per resident per year. Light blue = little, dark blue = a lot.
+  Grey = none.
+- **Line inside:** the yearly total from 1996 to 2025. Each square has its own scale, so the line
+  shows the *shape* of the 30 years (steady, one spike, rising), not the size.
+- **Top left:** the state. **Top right:** the 30-year total.
+- **Bottom (all storms only):** the storm group that did the most harm in that state.
+
+**Drawn with `grid` only** (no ggplot): every square, line and label is placed by hand with
+`grid.rect()`, `grid.lines()` and `grid.text()` inside viewports.
+
+### `killer_plot_all_deaths.png`
+**The North dies of winter, the Southwest of heat, the South of tornadoes and hurricanes.**
+- Darkest: Arizona and Nevada (heat; their lines shoot up after 2015), Louisiana and Mississippi
+  (hurricanes; one spike in 2005, Katrina), and the northern Plains and Alaska (winter).
+- Tornadoes lead in Missouri, Alabama, Arkansas, Tennessee, Oklahoma, Georgia.
+- Hawaii's line has one spike at the end: the 2023 Maui fire.
+
+### `killer_plot_all_damage.png`
+**Damage is a few huge spikes: hurricanes on the Gulf coast, floods and fires elsewhere.**
+- Texas $169B, Louisiana $144B, Florida $120B (2025 dollars).
+- Almost every line is one or two spikes: damage comes from a few disasters, not every year.
+- Texas and Puerto Rico show "Flood": hurricane flooding (Harvey, Maria) is often recorded as flood.
+
+### `killer_plot_heat_deaths.png`
+**Heat deaths: Arizona and Nevada rise; the old heat waves were in the Midwest and East.**
+- Arizona (2,780) and Nevada (890) lines climb after 2015.
+- Illinois (425, Chicago 1999) and Pennsylvania (420) have early spikes.
+- Oregon's spike is the 2021 Pacific Northwest heat wave.
+
+### `killer_plot_tornado_injuries.png`
+**Tornado injuries: the South and Plains, from Texas to Kentucky.**
+- Alabama 3,774 injuries, Oklahoma 2,340, Tennessee 2,343, Missouri 2,319.
+- Alabama's big spike is the April 2011 outbreak; Missouri's is Joplin (2011).
+
+**In the Shiny app** (coming next) the audience can pick any storm group and measure, and the map
+redraws. Good demo: start with all storms / deaths, then switch to Heat, then to Tornado / injuries.
 
 ---
 

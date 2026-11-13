@@ -37,13 +37,17 @@ Free text is in the primary dataset: event narratives (1.09M) and episode narrat
 | 5b | Q2 over time (trends; inflation adjustment) | `R/05_trends.R` | Done (`output/q2/`) |
 | 5c | Q3 storm to disaster (join storms + fema on county and dates) | `R/06_fema.R` | Done (`output/q3/`) |
 | 5d | Q4 text mining (word counts, words by event type, deadly vs. not) | `R/07_text.R` | Done (`output/q4/`) |
-| 6 | Killer Plot (grid only) | `R/08_killer_plot.R` | **Next** (idea below) |
-| 7 | Report (Quarto PDF, 12-15 pages) | `report/report.qmd` | |
-| 8 | Shiny app + Reveal.js slides + rehearsal | `shiny/`, `slides/` | |
+| 6 | Killer Plot (grid only) | `R/08_killer_plot.R`, `R/killer_plot_functions.R` | Done (`output/killer_plot/`) |
+| 7 | Shiny app showing the Killer Plot | `shiny/` | **Next** |
+| 8 | Report (Quarto PDF, 12-15 pages) | `report/report.qmd` | |
+| 9 | Reveal.js slides + rehearsal (teammates) | `slides/` | |
 
-**Killer Plot idea:** a U.S. tile map drawn with `grid` rectangles, one tile per state. Each tile
-holds a small 30-year line of damage or deaths, colored by that state's deadliest storm type.
-In Shiny, the user picks the storm type and the measure (deaths, injuries, damage).
+**Killer Plot:** a U.S. tile map drawn with `grid` only, one square per state (plus DC and Puerto
+Rico). Each square's fill is the harm per resident per year (five shades of blue), the line inside
+is the yearly total 1996-2025, and the word at the bottom is the storm group that did the most harm
+there. `killer_plot(data, states, group, measure)` draws it for any storm group and measure
+(deaths, injuries, damage); the Shiny app calls the same function. The data it needs is in
+`data/killer_plot_data.csv` (made by `R/08_killer_plot.R`), so the app runs without the database.
 
 ## Known limits and where they are handled
 
