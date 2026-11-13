@@ -13,6 +13,8 @@
 #   3. State population (Census): downloads the state population estimates
 #      into data/raw/census/
 #   4. Writes data/states.csv, one clean row per state, from the Census file
+#   5. Consumer price index (BLS): downloads the yearly averages into
+#      data/raw/cpi/ and writes data/cpi.csv, to convert damage to 2025 dollars
 #
 # Files that already exist are skipped, so it is safe to run again.
 # Uses base R only: no packages needed.
@@ -134,6 +136,41 @@ states <- data.frame(
 )
 write.csv(states, "data/states.csv", row.names = FALSE, na = "")
 cat("Wrote data/states.csv:", nrow(states), "states\n")
+
+
+# -----------------------------------------------------------------------------
+# 5. Consumer price index - Bureau of Labor Statistics, CPI-U, U.S. city average
+# -----------------------------------------------------------------------------
+# Series CUUR0000SA0 (all items, not seasonally adjusted). Period 'M13' is the
+# average of the year. Without a key the BLS API gives at most 10 years per
+# request, so we ask three times. data/cpi.csv: one row per year, 1996-2025.
+
+cpi_dir <- "data/raw/cpi"
+dir.create(cpi_dir, recursive = TRUE, showWarnings = FALSE)
+
+for (start in c(1996, 2006, 2016)) {
+  f <- file.path(cpi_dir, paste0("CUUR0000SA0_", start, "-", start + 9, ".json"))
+  if (file.exists(f)) {
+    cat("Already have", f, "\n")
+    next
+  }
+  cat("Downloading", f, "...\n")
+  download.file(paste0("https://api.bls.gov/publicAPI/v2/timeseries/data/CUUR0000SA0",
+                       "?startyear=", start, "&endyear=", start + 9, "&annualaverage=true"),
+                f, mode = "wb", quiet = TRUE)
+}
+
+cpi_text <- paste(sapply(list.files(cpi_dir, pattern = "\\.json$", full.names = TRUE),
+                         function(f) paste(readLines(f, warn = FALSE), collapse = "")),
+                  collapse = "")
+annual <- regmatches(cpi_text, gregexpr(
+  '"year":"[0-9]{4}","period":"M13","periodName":"Annual","value":"[0-9.]+"', cpi_text))[[1]]
+cpi <- data.frame(year = as.integer(sub('.*"year":"([0-9]{4})".*', "\\1", annual)),
+                  cpi  = as.numeric(sub('.*"value":"([0-9.]+)"', "\\1", annual)))
+cpi <- cpi[order(cpi$year), ]
+if (!identical(cpi$year, years)) stop("data/cpi.csv: expected one CPI value for each year 1996-2025")
+write.csv(cpi, "data/cpi.csv", row.names = FALSE)
+cat("Wrote data/cpi.csv:", nrow(cpi), "years\n")
 
 cat("\nStorm files:", length(list.files(storm_dir, pattern = "\\.csv\\.gz$")),
     "of", length(years), "\n")

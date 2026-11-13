@@ -65,6 +65,17 @@ All data were downloaded on **October 28, 2026**.
 - **Joins on:** `state_fips`. NOAA uses its own codes for lakes, seas and territories (81-99;
   Puerto Rico is 99 in NOAA but 72 in the Census), so those storm rows find no state.
 
+### 4. Consumer price index (helper table)
+
+- **Source:** U.S. Bureau of Labor Statistics, CPI for All Urban Consumers (CPI-U), U.S. city
+  average, all items, series `CUUR0000SA0`, yearly average
+- **Website:** https://www.bls.gov/cpi/
+- **Files used:** the BLS public API, https://api.bls.gov/publicAPI/v2/timeseries/data/CUUR0000SA0
+  (three requests of 10 years each)
+- **What it adds:** converts storm damage to 2025 dollars ($1 in 1996 = $2.05 in 2025)
+- **Saved as:** `data/raw/cpi/` (the three API answers) and `data/cpi.csv` (`year`, `cpi`),
+  made by `R/01_download.R`
+
 ## Folder structure
 
 ```
@@ -75,6 +86,7 @@ flight_delays/
       fema/           FEMA disaster declarations
       census/         Census state population
     states.csv        one row per state, made from the Census file
+    cpi.csv           consumer price index per year, made from the BLS files
     project.duckdb    database built by the scripts (not on GitHub)
   R/                  scripts, run in numbered order
   report/             Quarto report (PDF)
@@ -102,6 +114,8 @@ same as everyone else's:
 | `episodes` | 394,383 |
 | `fema` | 70,596 |
 | `states` | 52 |
+| `event_groups` | 56 |
+| `cpi` | 30 |
 
 NOAA and FEMA update their files from time to time, so a later download may differ slightly.
 
@@ -126,6 +140,8 @@ dbDisconnect(con, shutdown = TRUE)
 | `episodes` | one storm system | `episode_id` | `episode_narrative` |
 | `fema` | one county in one declaration | `id` | `disaster_number`, `declaration_type`, `incident_type`, `title`, `incident_begin`, `incident_end`, `state_fips`, `county_fips` |
 | `states` | one state (50 states, DC, Puerto Rico) | `state_fips` | `state`, `state_name`, `region`, `division`, `pop_2020` ... `pop_2025` |
+| `event_groups` | one NOAA event type | `event_type` | `event_group`: one of 10 groups (Heat, Flood, Tornado, Thunderstorm, Hurricane & tropical, Winter & cold, Wind, Coast & sea, Fire & drought, Other) |
+| `cpi` | one year, 1996-2025 | `year` | `cpi` (index), `to_2025` (multiply that year's dollars by this to get 2025 dollars) |
 
 The database also has three views for the flipped class problems: `main_data` (= `storms`),
 `second_data` (= `states`) and `clean_data` (the main storm columns, plus `damage_band` and
@@ -146,8 +162,9 @@ Column descriptions are in the comments of `R/02_build_db.R`.
 ### Things to know
 
 - **Every row is kept.** Filter in each query, e.g. `WHERE year >= 2000` or `WHERE deaths_direct > 0`.
-- **Damage is in dollars of its own year**, not adjusted for inflation. Missing damage means
-  "not reported", which is not the same as 0.
+- **Damage is in dollars of its own year**, not adjusted for inflation. For 2025 dollars, join
+  `cpi USING (year)` and multiply by `to_2025`. Missing damage means "not reported", which is
+  not the same as 0. NOAA fills in damage for the latest storms late, so 2024-2025 damage is too low.
 - **Counties vs. zones:** 59% of events are recorded by county (`cz_type = 'C'`), the rest by
   National Weather Service forecast zone (`'Z'`) or marine zone (`'M'`). Only county events
   have a `county_fips`.

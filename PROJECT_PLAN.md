@@ -21,6 +21,7 @@ under the git tag `flight-version`.
 | `data/raw/storms/` | Storm events, 1996-2025 | NOAA NCEI Storm Events Database | 1,780,730 rows, 51 columns | Primary (with free text) |
 | `data/raw/fema/` | Disaster declarations, 1953-today | FEMA OpenFEMA | 70,596 rows | Secondary: government response |
 | `data/raw/census/`, `data/states.csv` | State population 2020-2025 | Census Bureau | 52 rows | Secondary: per-person rates, regions |
+| `data/raw/cpi/`, `data/cpi.csv` | Consumer price index 1996-2025 | Bureau of Labor Statistics | 30 rows | Helper: damage in 2025 dollars |
 
 Free text is in the primary dataset: event narratives (1.09M) and episode narratives (275k).
 
@@ -31,10 +32,10 @@ Free text is in the primary dataset: event narratives (1.09M) and episode narrat
 | 1 | Questions and roles | — | Done |
 | 2 | Download data | `R/01_download.R` | Done |
 | 3 | Build DuckDB database (clean types, keep all rows, keep useful columns) | `R/02_build_db.R` | Done |
-| 4 | Exploration: summary tables and first charts | `R/03_eda.R` | **Next** |
-| 5a | Q1 what and where (by type, state, month, hour) | `R/04_what_where.R` | |
-| 5b | Q2 over time (trends; inflation adjustment) | `R/05_trends.R` | |
-| 5c | Q3 storm to disaster (join storms + fema on county and dates) | `R/06_fema.R` | |
+| 4 | Exploration: summary tables and first charts (`output/eda/`) | `R/03_eda.R` | Done |
+| 5a | Q1 what and where (by type, state, month, hour) | `R/04_what_where.R` | Done (`output/q1/`) |
+| 5b | Q2 over time (trends; inflation adjustment) | `R/05_trends.R` | Done (`output/q2/`) |
+| 5c | Q3 storm to disaster (join storms + fema on county and dates) | `R/06_fema.R` | **Next** |
 | 5d | Q4 text mining (word counts, words by event type, deadly vs. not) | `R/07_text.R` | |
 | 6 | Killer Plot (grid only) | `R/08_killer_plot.R` | idea below |
 | 7 | Report (Quarto PDF, 12-15 pages) | `report/report.qmd` | |

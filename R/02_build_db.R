@@ -3,7 +3,7 @@
 # =============================================================================
 #
 # Run from the project folder, after R/01_download.R.
-# Creates data/project.duckdb with four tables:
+# Creates data/project.duckdb with six tables:
 #
 #   storms    one row per storm event, 1996-2025 (NOAA)              ~1.78M rows
 #   episodes  one row per storm episode (a storm system), with its
@@ -11,6 +11,9 @@
 #   fema      one row per county in a federal disaster declaration,
 #             1953-today (FEMA)                                      ~70,000 rows
 #   states    one row per state, with population (Census)            52 rows
+#   event_groups  NOAA's 56 event types sorted into 10 groups         56 rows
+#   cpi       consumer price index per year, to convert damage to
+#             2025 dollars (BLS)                                     30 rows
 #
 # and three views for the flipped class problems: main_data, second_data,
 # clean_data.
@@ -245,7 +248,69 @@ run("INSERT INTO states BY NAME
 
 
 # -----------------------------------------------------------------------------
-# 5. Views for the flipped class problems (Modules 8 and 9)
+# 5. event_groups
+# -----------------------------------------------------------------------------
+# NOAA's 56 event types, sorted into 10 groups for charts: some types are near
+# duplicates ('Heat' and 'Excessive Heat') and many are tiny ('Northern Lights',
+# 8 events). Every event type has exactly one group (checked below).
+#   storms s JOIN event_groups g USING (event_type)
+
+groups <- list(
+  "Heat"                 = c("Heat", "Excessive Heat"),
+  "Flood"                = c("Flash Flood", "Flood", "Heavy Rain", "Debris Flow",
+                             "Lakeshore Flood"),
+  "Tornado"              = c("Tornado", "Funnel Cloud", "Waterspout", "Dust Devil"),
+  "Thunderstorm"         = c("Thunderstorm Wind", "Hail", "Lightning"),
+  "Hurricane & tropical" = c("Hurricane (Typhoon)", "Tropical Storm",
+                             "Tropical Depression", "Storm Surge/Tide"),
+  "Winter & cold"        = c("Winter Storm", "Winter Weather", "Heavy Snow", "Blizzard",
+                             "Ice Storm", "Lake-Effect Snow", "Sleet", "Freezing Fog",
+                             "Cold/Wind Chill", "Extreme Cold/Wind Chill",
+                             "Frost/Freeze", "Avalanche"),
+  "Wind"                 = c("High Wind", "Strong Wind"),
+  "Coast & sea"          = c("Rip Current", "High Surf", "Sneakerwave", "Coastal Flood",
+                             "Astronomical Low Tide", "Seiche", "Tsunami",
+                             "Marine Thunderstorm Wind", "Marine Hail", "Marine High Wind",
+                             "Marine Strong Wind", "Marine Lightning", "Marine Dense Fog",
+                             "Marine Hurricane/Typhoon", "Marine Tropical Storm",
+                             "Marine Tropical Depression"),
+  "Fire & drought"       = c("Wildfire", "Drought", "Dust Storm", "Dense Smoke"),
+  "Other"                = c("Dense Fog", "Volcanic Ash", "Volcanic Ashfall",
+                             "Northern Lights")
+)
+event_groups <- data.frame(event_type  = unlist(groups, use.names = FALSE),
+                           event_group = rep(names(groups), lengths(groups)))
+
+run("
+CREATE TABLE event_groups (
+  event_type   VARCHAR PRIMARY KEY,   -- as in storms.event_type
+  event_group  VARCHAR NOT NULL       -- one of 10 groups, e.g. 'Heat', 'Flood'
+)")
+dbAppendTable(con, "event_groups", event_groups)
+
+
+# -----------------------------------------------------------------------------
+# 6. cpi
+# -----------------------------------------------------------------------------
+# The consumer price index (CPI-U, yearly average) from data/cpi.csv, which
+# R/01_download.R makes from the BLS files. to_2025 converts dollars of that
+# year to 2025 dollars: $1 of damage in 1996 is about $2.05 in 2025 dollars.
+#   storms s JOIN cpi USING (year)   then   damage * to_2025
+
+run("
+CREATE TABLE cpi (
+  year     INTEGER PRIMARY KEY,
+  cpi      DOUBLE NOT NULL,   -- index, 1982-84 = 100
+  to_2025  DOUBLE NOT NULL    -- multiply that year's dollars by this
+)")
+run("
+INSERT INTO cpi
+SELECT year, cpi, (SELECT cpi FROM read_csv('data/cpi.csv') WHERE year = 2025) / cpi
+FROM read_csv('data/cpi.csv')")
+
+
+# -----------------------------------------------------------------------------
+# 7. Views for the flipped class problems (Modules 8 and 9)
 # -----------------------------------------------------------------------------
 # main_data and second_data are the course's names for our two datasets.
 # clean_data is our cleaned view (Module 8, Part 2, C1), with join_key, the
@@ -274,7 +339,7 @@ FROM main_data")
 
 
 # -----------------------------------------------------------------------------
-# 6. Checks
+# 8. Checks
 # -----------------------------------------------------------------------------
 
 cat("\n--- Rows per table\n")
@@ -282,7 +347,14 @@ print(dbGetQuery(con, "
   SELECT 'storms' AS tbl, count(*) AS n_rows FROM storms UNION ALL
   SELECT 'episodes', count(*) FROM episodes UNION ALL
   SELECT 'fema',     count(*) FROM fema UNION ALL
-  SELECT 'states',   count(*) FROM states"))
+  SELECT 'states',   count(*) FROM states UNION ALL
+  SELECT 'event_groups', count(*) FROM event_groups UNION ALL
+  SELECT 'cpi',      count(*) FROM cpi"))
+
+cat("\n--- Event types without a group (should be none)\n")
+print(dbGetQuery(con, "
+  SELECT DISTINCT event_type FROM storms
+  WHERE event_type NOT IN (SELECT event_type FROM event_groups)"))
 
 cat("\n--- Storm events that find their state (by name)\n")
 print(dbGetQuery(con, "
